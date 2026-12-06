@@ -660,7 +660,7 @@ public class dke implements AutoCloseable, xd {
       if (var2/* $VF was: ☃x */ && !((avm)var1/* $VF was: ☃ */).bN.e) {
          bbp var3/* $VF was: ☃xx */ = ((aii)var1/* $VF was: ☃ */).cM();
          cri var4/* $VF was: ☃xxx */ = this.g.v;
-         if (var4/* $VF was: ☃xxx */ != null && var4/* $VF was: ☃xxx */.c() == Enum.valueOf(cri.a.class, "b")) {
+         if (var4/* $VF was: ☃xxx */ != null && var4/* $VF was: ☃xxx */.c() == CuxCompileFixes.<cri.a>modeB()) {
             ev var5/* $VF was: ☃xxxx */ = ((crg)var4/* $VF was: ☃xxx */).a();
             buy var6/* $VF was: ☃xxxxx */ = this.g.h.e_(var5/* $VF was: ☃xxxx */);
             if (this.g.f.k() == bgu.e) {
