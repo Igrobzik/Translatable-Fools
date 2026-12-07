@@ -1,5 +1,10 @@
 {
     "language": {
+        "rpr": {
+            "region": "Россійская имперія",
+            "name": "Русскій дореформенный",
+            "bidirectional": false
+        }
     },
     "pack": {
         "description": "Translations for 3D Shareware v1.34",
