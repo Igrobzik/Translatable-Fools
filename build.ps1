@@ -61,6 +61,13 @@ $DataFixerUpperJar = Join-Path $DepsDir "datafixerupper-2.0.24.jar"
 $Jsr305JarUrl = "https://libraries.minecraft.net/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar"
 $Jsr305Jar = Join-Path $DepsDir "jsr305-3.0.2.jar"
 
+# 3D Shareware v1.34 dependencies
+$NettyJarUrl = "https://libraries.minecraft.net/io/netty/netty-all/4.1.25.Final/netty-all-4.1.25.Final.jar"
+$NettyJar = Join-Path $DepsDir "netty-all-4.1.25.Final.jar"
+
+$BridgeJarUrl = "https://libraries.minecraft.net/com/mojang/javabridge/1.0.22/javabridge-1.0.22.jar"
+$BridgeJar = Join-Path $DepsDir "javabridge-1.0.22.jar"
+
 
 # ============================================================
 # External language sources
@@ -83,7 +90,7 @@ $MojangResourcesBaseUrl = "https://resources.download.minecraft.net"
 #   "MojangAssets"    - assetIndex from the official version JSON
 #
 # ApplyVanillaFixes:
-#   $false -> skip Fix-Vanilla-SpecialTranslations (2.0 only fix)
+#   $false -> skip Repair-VanillaSpecialTranslations (2.0 only fix)
 #
 # TextureDir / TextureJarPath:
 #   Files from TextureDir are inserted into the JAR under TextureJarPath
@@ -578,7 +585,7 @@ New-Item -ItemType Directory -Force -Path $DepsDir | Out-Null
 # Download helper
 # ============================================================
 
-function Download-File {
+function Get-File {
 
     param(
         [string]$Url,
@@ -603,27 +610,27 @@ function Download-File {
 # Download libraries
 # ============================================================
 
-Download-File $JavaJar $LwjglJar
-Download-File $JavaUtilJar $LwjglUtilJar
-Download-File $CommonsLangJarUrl $CommonsLangJar
-Download-File $GuavaJarUrl $GuavaJar
-Download-File $CommonsIoJarUrl $CommonsIoJar
-Download-File $Log4jApiJarUrl $Log4jApiJar
-Download-File $Log4jCoreJarUrl $Log4jCoreJar
-Download-File $BrigadierJarUrl $BrigadierJar
+Get-File $JavaJar $LwjglJar
+Get-File $JavaUtilJar $LwjglUtilJar
+Get-File $CommonsLangJarUrl $CommonsLangJar
+Get-File $GuavaJarUrl $GuavaJar
+Get-File $CommonsIoJarUrl $CommonsIoJar
+Get-File $Log4jApiJarUrl $Log4jApiJar
+Get-File $Log4jCoreJarUrl $Log4jCoreJar
+Get-File $BrigadierJarUrl $BrigadierJar
 Write-Host "Gson download source: $GsonJarUrl"
-Download-File $GsonJarUrl $GsonJar
-Download-File $AuthlibJarUrl $AuthlibJar
-Download-File $DataFixerUpperJarUrl $DataFixerUpperJar
-Download-File $Jsr305JarUrl $Jsr305Jar
-Download-File $Lwjgl3JarUrl $Lwjgl3Jar
-Download-File $LwjglGlfwJarUrl $LwjglGlfwJar
+Get-File $GsonJarUrl $GsonJar
+Get-File $AuthlibJarUrl $AuthlibJar
+Get-File $DataFixerUpperJarUrl $DataFixerUpperJar
+Get-File $Jsr305JarUrl $Jsr305Jar
+Get-File $Lwjgl3JarUrl $Lwjgl3Jar
+Get-File $LwjglGlfwJarUrl $LwjglGlfwJar
 
 # ============================================================
 # Download languages: InventiveTalent source (15w14a)
 # ============================================================
 
-function Prepare-InventiveTalentLanguages {
+function Initialize-InventiveTalentLanguages {
 
     param(
         [hashtable]$Info,
@@ -666,7 +673,7 @@ function Prepare-InventiveTalentLanguages {
             $Destination = Join-Path $CacheDir $LanguageName
             $Url = "$15w14aLanguageBaseUrl/$LanguageName"
 
-            Download-File $Url $Destination
+            Get-File $Url $Destination
         }
 
     }
@@ -682,7 +689,7 @@ function Prepare-InventiveTalentLanguages {
 # Download languages: Mojang asset index source (1.RV-Pre1)
 # ============================================================
 
-function Prepare-MojangAssetLanguages {
+function Initialize-MojangAssetLanguages {
 
     param(
         [hashtable]$Info,
@@ -751,7 +758,7 @@ function Prepare-MojangAssetLanguages {
         $Destination = Join-Path $CacheDir $LanguageName
         $Url = "$MojangResourcesBaseUrl/$Prefix/$Hash"
 
-        Download-File $Url $Destination
+        Get-File $Url $Destination
     }
 }
 
@@ -802,7 +809,7 @@ function Copy-EnglishLanguageFromJarToCache {
     }
 }
 
-function Prepare-ExternalLanguages {
+function Initialize-ExternalLanguages {
 
     param(
         [hashtable]$Info
@@ -824,11 +831,11 @@ function Prepare-ExternalLanguages {
     switch ($Info["LanguageSourceType"]) {
 
         "InventiveTalent" {
-            Prepare-InventiveTalentLanguages $Info $CacheDir
+            Initialize-InventiveTalentLanguages $Info $CacheDir
         }
 
         "MojangAssets" {
-            Prepare-MojangAssetLanguages $Info $CacheDir
+            Initialize-MojangAssetLanguages $Info $CacheDir
         }
 
         default {
@@ -897,7 +904,7 @@ function Convert-LangToMap {
 # language first.
 # ============================================================
 
-function Apply-EnglishOverrides {
+function Update-EnglishOverrides {
 
     param(
         [string]$ArchiveContent,
@@ -954,7 +961,7 @@ function Apply-EnglishOverrides {
 # Apply a translation patch
 # ============================================================
 
-function Apply-LanguagePatch {
+function Update-LanguagePatch {
 
     param(
         [string]$ArchiveContent,
@@ -1009,7 +1016,7 @@ function Apply-LanguagePatch {
 # Fix special keys
 # ============================================================
 
-function Fix-Vanilla-SpecialTranslations {
+function Repair-VanillaSpecialTranslations {
 
     param(
         [string]$ArchiveContent
@@ -1056,7 +1063,7 @@ function Fix-Vanilla-SpecialTranslations {
 # Process one language file
 # ============================================================
 
-function Process-LanguageContent {
+function Convert-LanguageContent {
 
     param(
         [string]$LanguageName,
@@ -1074,7 +1081,7 @@ function Process-LanguageContent {
 
         Write-Host "Applying English overrides: $LanguageName"
 
-        $FinalContent = Apply-EnglishOverrides `
+        $FinalContent = Update-EnglishOverrides `
             $FinalContent `
             $script:EnglishOverrideMap
     }
@@ -1094,7 +1101,7 @@ function Process-LanguageContent {
         $PatchContent = Read-Utf8File `
             $CustomLanguagePath
 
-        $FinalContent = Apply-LanguagePatch `
+        $FinalContent = Update-LanguagePatch `
             $FinalContent `
             $PatchContent
     }
@@ -1107,7 +1114,7 @@ function Process-LanguageContent {
 
         Write-Host "Fixing special translations: $LanguageName"
 
-        $FinalContent = Fix-Vanilla-SpecialTranslations `
+        $FinalContent = Repair-VanillaSpecialTranslations `
             $FinalContent
     }
 
@@ -1236,7 +1243,7 @@ function Add-FileEntry {
 # JSON language helpers (3D Shareware v1.34)
 # ============================================================
 
-function Apply-JsonLanguagePatch {
+function Update-JsonLanguagePatch {
     param([string]$ArchiveContent, [string]$PatchContent)
 
     $BaseObject = $ArchiveContent | ConvertFrom-Json
@@ -1256,17 +1263,17 @@ function Apply-JsonLanguagePatch {
     return ($Merged | ConvertTo-Json -Depth 100)
 }
 
-function Process-JsonLanguageContent {
+function Convert-JsonLanguageContent {
     param([string]$LanguageName, [string]$ArchiveContent)
 
     $CustomLanguagePath = Join-Path $LangDir $LanguageName
     if (-not (Test-Path $CustomLanguagePath)) { return $ArchiveContent }
 
     Write-Host "Patching JSON language: $LanguageName"
-    return (Apply-JsonLanguagePatch $ArchiveContent (Read-Utf8File $CustomLanguagePath))
+    return (Update-JsonLanguagePatch $ArchiveContent (Read-Utf8File $CustomLanguagePath))
 }
 
-function Create-MissingJsonLanguagesPack {
+function New-MissingJsonLanguagesPack {
     param([hashtable]$Info, [string]$MinecraftJar, [string]$OutputDir)
 
     if (-not $Info["JsonLanguageProcessing"] -or $script:CustomJsonLanguageFiles.Count -eq 0) { return }
@@ -1315,7 +1322,7 @@ function Create-MissingJsonLanguagesPack {
         Add-TextEntry $OutputArchive "pack.mcmeta" $PackMeta
         foreach ($LanguageFile in $MissingFiles) {
             Write-Host "Adding missing language to resource pack: $($LanguageFile.Name)"
-            $FinalContent = Apply-JsonLanguagePatch "{}" (Read-Utf8File $LanguageFile.FullName)
+            $FinalContent = Update-JsonLanguagePatch "{}" (Read-Utf8File $LanguageFile.FullName)
             Add-TextEntry $OutputArchive "$($Info["TranslationJarPath"])/$($LanguageFile.Name)" $FinalContent
         }
     }
@@ -1325,7 +1332,7 @@ function Create-MissingJsonLanguagesPack {
     Write-Host "Additional JSON languages: $($MissingFiles.Count)"
 }
 
-function Create-JsonLanguagesResourcePack {
+function New-JsonLanguagesResourcePack {
     param([hashtable]$Info, [string]$OutputDir)
 
     if (-not $Info["JsonLanguagesInResourcePack"]) { return }
@@ -1403,7 +1410,7 @@ function Export-JsonLanguages {
     finally { if ($Archive) { $Archive.Dispose() } }
 
     foreach ($LanguageName in @($LanguageContents.Keys | Sort-Object)) {
-        $FinalContent = Process-JsonLanguageContent $LanguageName $LanguageContents[$LanguageName]
+        $FinalContent = Convert-JsonLanguageContent $LanguageName $LanguageContents[$LanguageName]
         [System.IO.File]::WriteAllText((Join-Path $OutputLangDir $LanguageName), $FinalContent, [System.Text.Encoding]::UTF8)
     }
     Write-Host "JSON language files prepared: $OutputLangDir"
@@ -1551,7 +1558,7 @@ function Get-TextureEntries {
 # original language set of the version.
 # ============================================================
 
-function Create-AdditionalLanguagesPack {
+function New-AdditionalLanguagesPack {
 
     param(
         [hashtable]$Info,
@@ -1645,7 +1652,7 @@ $($Info["TranslationDir"])\pack.mcmeta
             $Content = Read-Utf8File `
                 $LanguageFile.FullName
 
-            $FinalContent = Process-LanguageContent `
+            $FinalContent = Convert-LanguageContent `
                 $LanguageName `
                 $Content
 
@@ -1746,7 +1753,7 @@ function Export-ProcessedLanguages {
 
                 $ArchiveContent = Read-LanguageEntry $Entry
 
-                $FinalContent = Process-LanguageContent `
+                $FinalContent = Convert-LanguageContent `
                     $LanguageName `
                     $ArchiveContent
 
@@ -1783,7 +1790,7 @@ function Export-ProcessedLanguages {
             $Content = Read-Utf8File `
                 $LanguageFile.FullName
 
-            $FinalContent = Process-LanguageContent `
+            $FinalContent = Convert-LanguageContent `
                 $LanguageName `
                 $Content
 
@@ -1867,7 +1874,7 @@ function Export-Textures {
 # This avoids requiring ICU4J, which avq.java imports.
 # ============================================================
 
-function Patch-15w14aFontFixClass {
+function Update-15w14aFontFixClass {
     param(
         [string]$MinecraftJar,
         [string]$OutputClass
@@ -1918,15 +1925,15 @@ function Patch-15w14aFontFixClass {
     $MatchCount = 0
 
     for ($i = 0; $i -le ($Bytes.Length - $Pattern.Length); $i++) {
-        $Matches = $true
+        $LanguageMatches = $true
         for ($j = 0; $j -lt $Pattern.Length; $j++) {
             if ($Bytes[$i + $j] -ne $Pattern[$j]) {
-                $Matches = $false
+                $LanguageMatches = $false
                 break
             }
         }
 
-        if ($Matches) {
+        if ($LanguageMatches) {
             $MatchIndex = $i
             $MatchCount++
         }
@@ -1946,7 +1953,7 @@ function Patch-15w14aFontFixClass {
 # Build one version
 # ============================================================
 
-function Build-Version {
+function New-Version {
 
     param(
         [hashtable]$Info
@@ -2011,7 +2018,7 @@ $($Info["TranslationDir"])\
             Write-Host "Skipping Mojang language downloads; only en_us.json will be extracted from the original JAR."
         }
         else {
-            Prepare-ExternalLanguages $Info
+            Initialize-ExternalLanguages $Info
         }
     }
 
@@ -2113,7 +2120,7 @@ $($Info["TranslationDir"])\
 
     Write-Host "Minecraft JAR: $MinecraftJar"
 
-    Download-File `
+    Get-File `
         ([string]$Info["Url"]) `
         $MinecraftJar
 
@@ -2180,10 +2187,10 @@ The downloaded file was deleted.
     # ========================================================
 
     if ($Info["JsonLanguagesInResourcePack"]) {
-        Create-JsonLanguagesResourcePack $Info $OutputDir
+        New-JsonLanguagesResourcePack $Info $OutputDir
     }
     elseif ($Info["ExternalLanguageSource"] -and -not $Info["JsonLanguageProcessing"]) {
-        Create-AdditionalLanguagesPack `
+        New-AdditionalLanguagesPack `
             $Info `
             $OutputDir
     }
@@ -2260,13 +2267,16 @@ The downloaded file was deleted.
     ) -join [System.IO.Path]::PathSeparator
 
     if ($Info["Id"] -eq "3D-Shareware-v1.34") {
-        $NettyJar = Join-Path $env:APPDATA 'ElyPrismLauncher\libraries\io\netty\netty-all\4.1.25.Final\netty-all-4.1.25.Final.jar'
-        $BridgeJar = Join-Path $env:APPDATA 'ElyPrismLauncher\libraries\com\mojang\javabridge\1.0.22\javabridge-1.0.22.jar'
+
+        Get-File $NettyJarUrl $NettyJar
+        Get-File $BridgeJarUrl $BridgeJar
 
         foreach ($Dependency in @($NettyJar, $BridgeJar)) {
+
             if (-not (Test-Path -LiteralPath $Dependency)) {
                 throw "Required 3D Shareware dependency not found: $Dependency"
             }
+
             $Classpath += [System.IO.Path]::PathSeparator + $Dependency
         }
     }
@@ -2315,7 +2325,7 @@ The downloaded file was deleted.
 
     if ($UseFontFix -and $Info["Id"] -eq "15w14a") {
         $PatchedFontClass = Join-Path $OutputDir "avq.class"
-        Patch-15w14aFontFixClass $MinecraftJar $PatchedFontClass
+        Update-15w14aFontFixClass $MinecraftJar $PatchedFontClass
     }
 
     # ========================================================
@@ -2482,7 +2492,7 @@ The downloaded file was deleted.
                         Add-TextEntry $OutputArchive $EntryName $ArchiveContent
                     }
                     else {
-                        $FinalContent = Process-JsonLanguageContent $LanguageName $ArchiveContent
+                        $FinalContent = Convert-JsonLanguageContent $LanguageName $ArchiveContent
                         Add-TextEntry $OutputArchive $EntryName $FinalContent
                     }
                     continue
@@ -2523,7 +2533,7 @@ The downloaded file was deleted.
                         }
                     }
 
-                    $FinalContent = Process-LanguageContent `
+                    $FinalContent = Convert-LanguageContent `
                         $LanguageName `
                         $ArchiveContent
 
@@ -2600,10 +2610,10 @@ The downloaded file was deleted.
 
                     $Content = Read-Utf8File $LanguageFile.FullName
                     if ($Info["JsonLanguageProcessing"]) {
-                        $FinalContent = Process-JsonLanguageContent $LanguageName $Content
+                        $FinalContent = Convert-JsonLanguageContent $LanguageName $Content
                     }
                     else {
-                        $FinalContent = Process-LanguageContent $LanguageName $Content
+                        $FinalContent = Convert-LanguageContent $LanguageName $Content
                     }
 
                     Add-TextEntry `
@@ -2638,7 +2648,7 @@ The downloaded file was deleted.
                     $Content = Read-Utf8File `
                         $LanguageFile.FullName
 
-                    $FinalContent = Process-LanguageContent `
+                    $FinalContent = Convert-LanguageContent `
                         $LanguageName `
                         $Content
 
@@ -2758,7 +2768,7 @@ The downloaded file was deleted.
 try {
 
     foreach ($Version in $SelectedVersions) {
-        Build-Version $Version
+        New-Version $Version
     }
 
     # ========================================================
