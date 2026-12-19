@@ -1,4 +1,13 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
+
+# Keep Unicode version names (including the infinity symbol) readable in
+# Windows PowerShell consoles.
+try {
+    $null = & "$env:WINDIR\System32\chcp.com" 65001
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $OutputEncoding = [Console]::OutputEncoding
+}
+catch { }
 
 trap {
     Write-Host ""
@@ -68,6 +77,15 @@ $NettyJar = Join-Path $DepsDir "netty-all-4.1.25.Final.jar"
 $BridgeJarUrl = "https://libraries.minecraft.net/com/mojang/javabridge/1.0.22/javabridge-1.0.22.jar"
 $BridgeJar = Join-Path $DepsDir "javabridge-1.0.22.jar"
 
+# 20w14infinite compile dependency (used by classes referenced from the client source).
+$FastutilJarUrl = "https://libraries.minecraft.net/it/unimi/dsi/fastutil/8.2.1/fastutil-8.2.1.jar"
+$FastutilJar = Join-Path $DepsDir "fastutil-8.2.1.jar"
+
+# ASM is used only by the build process to patch dkx.class without
+# recompiling the entire decompiled Minecraft client class.
+$AsmJarUrl = "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7.1/asm-9.7.1.jar"
+$AsmJar = Join-Path $DepsDir "asm-9.7.1.jar"
+
 
 # ============================================================
 # External language sources
@@ -90,7 +108,7 @@ $MojangResourcesBaseUrl = "https://resources.download.minecraft.net"
 #   "MojangAssets"    - assetIndex from the official version JSON
 #
 # ApplyVanillaFixes:
-#   $false -> skip Repair-VanillaSpecialTranslations (2.0 only fix)
+#   $false -> skip Repair-VanillaSpecialTranslations (2.0 English-only fix)
 #
 # TextureDir / TextureJarPath:
 #   Files from TextureDir are inserted into the JAR under TextureJarPath
@@ -347,6 +365,57 @@ $Versions = @(
     }
 
 
+    @{
+        DisplayName = "20w14~"
+        Id          = "20w14infinite"
+        JarName     = "20w14infinite.jar"
+
+        TranslationDir     = "20w14infinite\lang"
+        TranslationJarPath = "assets/minecraft/lang"
+
+        HasLanguagesFile       = $false
+        ExternalLanguageSource = $true
+        ProcessLanguages       = $true
+        JsonLanguageProcessing = $true
+        JsonLanguagesInResourcePack = $true
+        LanguageSourceType     = "MojangAssets"
+        MojangVersionId        = "20w14infinite"
+        LanguageCacheDir       = "20w14infinite-lang"
+        LanguageFileExtension  = ".json"
+        FineItemTextureDir     = "20w14infinite\fine_item"
+        ApplyVanillaFixes      = $false
+
+        Sources = @(
+            "20w14infinite\TranslatableFoolsLastPage.java"
+            "20w14infinite\TranslatableFoolsItemNames.java"
+            "20w14infinite\TranslatableFoolsFineItem.java"
+            "20w14infinite\TranslatableFoolsSigns.java"
+            "20w14infinite\TranslatableFoolsIsolationNames.java"
+            "20w14infinite\TranslatableFoolsBooks.java"
+        )
+
+        # none is recompiled from Vineflower-decompiled Java.
+        Classes = @(
+            "dkx.class"
+            "bin.class"
+            "ebq.class"
+            "ecy.class"
+            "eff.class"
+            "bkc.class"
+            "dqo.class"
+            "TranslatableFoolsLastPage.class"
+            "TranslatableFoolsItemNames.class"
+            "TranslatableFoolsFineItem.class"
+            "TranslatableFoolsSigns.class"
+            "TranslatableFoolsIsolationNames.class"
+            "TranslatableFoolsBooks.class"
+        )
+
+        Sha1 = "CC5CB23748614A6396FFB77427B4F11F4B6AE99B"
+
+        Url = "https://piston-data.mojang.com/v1/objects/cc5cb23748614a6396ffb77427b4f11f4b6ae99b/client.jar"
+    }
+
 )
 
 # ============================================================
@@ -470,7 +539,8 @@ if ($HasFontFixVersion) {
 Write-Host ""
 Write-Host "Output format:"
 Write-Host "[1] .class files"
-Write-Host "[2] Modded .jar files"
+Write-Host "[2] Modded .jar files (Replace Minecraft.jar)"
+Write-Host "[3] Jar-mod .zip (Add to Minecraft.jar in Prism Launcher / MultiMC)"
 Write-Host ""
 
 $OutputChoice = Read-Host "Select output format"
@@ -485,6 +555,11 @@ elseif ($OutputChoice -eq "2") {
     $OutputFormat = "jar"
 
 }
+elseif ($OutputChoice -eq "3") {
+
+    $OutputFormat = "jarmod"
+
+}
 else {
 
     throw "Invalid output format."
@@ -497,29 +572,22 @@ Write-Host "Selected output format: $OutputFormat"
 # Find Java
 # ============================================================
 
+
 function Find-Java {
 
+    $Candidates = @()
+
     if ($env:JAVA_HOME) {
-
-        $javac = Join-Path $env:JAVA_HOME "bin\javac.exe"
-
-        if (Test-Path $javac) {
-            return $javac
-        }
+        $Candidates += Join-Path $env:JAVA_HOME "bin\javac.exe"
     }
 
     $Command = Get-Command javac.exe -ErrorAction SilentlyContinue
 
     if ($Command) {
-
-        $Candidate = $Command.Source
-
-        if (Test-Path (Join-Path (Split-Path $Candidate -Parent) "jar.exe")) {
-            return $Candidate
-        }
+        $Candidates += $Command.Source
     }
 
-    $Candidates = @(
+    $Candidates += @(
 
         "D:\Program Files\Java\jdk-26.0.1\bin\javac.exe"
         "D:\Program Files\Java\jdk-25\bin\javac.exe"
@@ -546,14 +614,15 @@ function Find-Java {
 
     foreach ($Candidate in $Candidates) {
 
-        if (Test-Path $Candidate) {
+        if (-not (Test-Path -LiteralPath $Candidate -PathType Leaf)) {
+            continue
+        }
 
-            $CandidateDir = Split-Path $Candidate -Parent
-            $JarTool = Join-Path $CandidateDir "jar.exe"
+        $CandidateDir = Split-Path $Candidate -Parent
+        $JarTool = Join-Path $CandidateDir "jar.exe"
 
-            if (Test-Path $JarTool) {
-                return $Candidate
-            }
+        if (Test-Path -LiteralPath $JarTool -PathType Leaf) {
+            return $Candidate
         }
     }
 
@@ -862,6 +931,264 @@ function Read-Utf8File {
     )
 }
 
+# ============================================================
+# Word/key replacements from the single root config file
+# ============================================================
+
+function Remove-JsonComments {
+    param([string]$JsonText)
+
+    $Builder = New-Object System.Text.StringBuilder
+    $InString = $false
+    $Escaped = $false
+    $LineComment = $false
+    $BlockComment = $false
+    $Index = 0
+
+    while ($Index -lt $JsonText.Length) {
+        $Char = $JsonText[$Index]
+        $Next = if ($Index + 1 -lt $JsonText.Length) { $JsonText[$Index + 1] } else { [char]0 }
+
+        if ($LineComment) {
+            if ($Char -eq "`r" -or $Char -eq "`n") {
+                $LineComment = $false
+                [void]$Builder.Append($Char)
+            }
+            $Index++
+            continue
+        }
+        if ($BlockComment) {
+            if ($Char -eq '*' -and $Next -eq '/') {
+                $BlockComment = $false
+                $Index += 2
+                continue
+            }
+            if ($Char -eq "`r" -or $Char -eq "`n") { [void]$Builder.Append($Char) }
+            $Index++
+            continue
+        }
+        if ($InString) {
+            [void]$Builder.Append($Char)
+            if ($Escaped) { $Escaped = $false }
+            elseif ($Char -eq '\') { $Escaped = $true }
+            elseif ($Char -eq '"') { $InString = $false }
+            $Index++
+            continue
+        }
+
+        if ($Char -eq '"') {
+            $InString = $true
+            [void]$Builder.Append($Char)
+            $Index++
+            continue
+        }
+        if ($Char -eq '/' -and $Next -eq '/') {
+            $LineComment = $true
+            $Index += 2
+            continue
+        }
+        if ($Char -eq '/' -and $Next -eq '*') {
+            $BlockComment = $true
+            $Index += 2
+            continue
+        }
+        [void]$Builder.Append($Char)
+        $Index++
+    }
+
+    return $Builder.ToString()
+}
+
+function Initialize-WordReplacementConfig {
+    $ConfigPath = Join-Path $Root 'word_replacements.json'
+    $script:WordReplacementConfig = @{}
+
+    if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
+        Write-Host 'Word replacements: word_replacements.json not found; replacements disabled.' -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        $JsonText = Remove-JsonComments (Read-Utf8File $ConfigPath)
+        $ConfigObject = $JsonText | ConvertFrom-Json -ErrorAction Stop
+        foreach ($Property in $ConfigObject.PSObject.Properties) {
+            if ($null -eq $Property.Value) { continue }
+            $ProfileData = @{
+                words = @{}
+                keys = @{}
+            }
+            foreach ($Kind in @('words', 'keys')) {
+                $SourceMap = $Property.Value.$Kind
+                if ($null -eq $SourceMap) { continue }
+                foreach ($Replacement in $SourceMap.PSObject.Properties) {
+                    if ($Replacement.Name.Length -gt 0) {
+                        $ProfileData[$Kind][$Replacement.Name] = [string]$Replacement.Value
+                    }
+                }
+            }
+            $script:WordReplacementConfig[$Property.Name.ToLowerInvariant()] = $ProfileData
+        }
+        Write-Host "Word replacements loaded: $($script:WordReplacementConfig.Count) language section(s) from word_replacements.json." -ForegroundColor Green
+    }
+    catch {
+        $script:WordReplacementConfig = @{}
+        throw "Could not read word_replacements.json: $($_.Exception.Message)"
+    }
+}
+
+function Get-ConfiguredWordCase {
+    param([string]$Original, [string]$Replacement)
+
+    if ($Original -ceq $Original.ToLowerInvariant()) { return $Replacement.ToLowerInvariant() }
+    if ($Original -ceq $Original.ToUpperInvariant()) { return $Replacement.ToUpperInvariant() }
+    if ($Original.Length -gt 0 -and $Original.Substring(0,1) -ceq $Original.Substring(0,1).ToUpperInvariant() -and
+        $Original.Substring(1) -ceq $Original.Substring(1).ToLowerInvariant()) {
+        # Do not destroy intentional acronyms in the configured replacement
+        # (for example, "Этосова плита" -> "ТНТ-плита").
+        if ($Replacement -cne $Replacement.ToLowerInvariant()) { return $Replacement }
+        if ($Replacement.Length -eq 0) { return $Replacement }
+        if ($Replacement.Length -eq 1) { return $Replacement.ToUpperInvariant() }
+        return $Replacement.Substring(0,1).ToUpperInvariant() + $Replacement.Substring(1).ToLowerInvariant()
+    }
+
+    # Preserve a strict alternating upper/lower pattern (e.g. МуУшРуМ).
+    $Alternating = $true
+    for ($i = 1; $i -lt $Original.Length; $i++) {
+        $PrevUpper = [string]$Original[$i - 1] -ceq ([string]$Original[$i - 1]).ToUpperInvariant()
+        $ThisUpper = [string]$Original[$i] -ceq ([string]$Original[$i]).ToUpperInvariant()
+        if ($PrevUpper -eq $ThisUpper) { $Alternating = $false; break }
+    }
+    if ($Alternating -and $Original.Length -gt 1 -and $Replacement.Length -gt 0) {
+        $Chars = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt $Replacement.Length; $i++) {
+            $SourceIndex = $i % 2
+            $SourceChar = [string]$Original[$SourceIndex]
+            $TargetChar = [string]$Replacement[$i]
+            if ($SourceChar -ceq $SourceChar.ToUpperInvariant()) { $TargetChar = $TargetChar.ToUpperInvariant() }
+            else { $TargetChar = $TargetChar.ToLowerInvariant() }
+            [void]$Chars.Append($TargetChar)
+        }
+        return $Chars.ToString()
+    }
+
+    # For irregular mixed case, leave the original unchanged.
+    return $Original
+}
+
+function Invoke-ConfiguredWordValue {
+    param([string]$Value, [hashtable]$WordMap)
+    if ([string]::IsNullOrEmpty($Value) -or $null -eq $WordMap -or $WordMap.Count -eq 0) { return $Value }
+
+    $Terms = @($WordMap.Keys | Sort-Object { $_.Length } -Descending)
+    foreach ($Term in $Terms) {
+        $Pattern = '(?<![\p{L}\p{N}_])' + [regex]::Escape([string]$Term) + '(?![\p{L}\p{N}_])'
+        $Replacement = [string]$WordMap[$Term]
+        # A MatchEvaluator runs outside the normal PowerShell function scope.
+        # Capture the function's ScriptBlock explicitly so it remains callable
+        # when the .NET regex engine invokes the delegate.
+        $CaseFunction = ${function:Get-ConfiguredWordCase}
+        $EvaluatorScript = {
+            param($Match)
+            return (& $CaseFunction $Match.Value $Replacement)
+        }.GetNewClosure()
+        $Evaluator = [System.Text.RegularExpressions.MatchEvaluator]$EvaluatorScript
+        $Value = [regex]::Replace($Value, $Pattern, $Evaluator, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    }
+    return $Value
+}
+
+function Convert-ConfiguredLangContent {
+    param(
+        [string]$LanguageName,
+        [string]$Content,
+        [string]$KeySourceContent,
+        [string]$WordSourceContent
+    )
+
+    $BaseName = [System.IO.Path]::GetFileNameWithoutExtension($LanguageName).ToLowerInvariant()
+    if (-not $script:WordReplacementConfig.ContainsKey($BaseName)) { return $Content }
+    $ProfileData = $script:WordReplacementConfig[$BaseName]
+    # Key overrides are checked against the original language file in the JAR.
+    $KeySourceText = [string]$KeySourceContent
+    # Word replacements are eligible when the term exists either in the
+    # original language file from the source JAR (including the cached JAR)
+    # OR in the project's <version>/lang/<language> patch. The source JAR is
+    # read-only; replacements are applied only to the content being written
+    # into the newly built JAR/resource pack.
+    $WordSourceText = ([string]$KeySourceContent) + "`r`n" + ([string]$WordSourceContent)
+    $Lines = $Content -split "\r?\n"
+    for ($i = 0; $i -lt $Lines.Length; $i++) {
+        $Line = $Lines[$i]
+        if ([string]::IsNullOrWhiteSpace($Line) -or $Line.TrimStart().StartsWith('#')) { continue }
+        $Equals = $Line.IndexOf('=')
+        if ($Equals -le 0) { continue }
+        $Key = $Line.Substring(0, $Equals)
+        $Value = $Line.Substring($Equals + 1)
+        # Key overrides are allowed only for keys present in the original language file.
+        $KeyPattern = '(?m)^' + [regex]::Escape($Key) + '='
+        $WasKeyReplacement = $false
+        if ($ProfileData['keys'].ContainsKey($Key) -and [regex]::IsMatch($KeySourceText, $KeyPattern)) {
+            $Value = [string]$ProfileData['keys'][$Key]
+            $WasKeyReplacement = $true
+        }
+
+        if (-not $WasKeyReplacement) {
+            # A word must occur in either the original language entry from
+            # the source JAR or this language's project lang patch.
+            $AvailableWords = @{}
+            foreach ($Term in $ProfileData['words'].Keys) {
+                $WordPattern = '(?<![\p{L}\p{N}_])' + [regex]::Escape([string]$Term) + '(?![\p{L}\p{N}_])'
+                if (-not [string]::IsNullOrEmpty($WordSourceText) -and [regex]::IsMatch($WordSourceText, $WordPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+                    $AvailableWords[$Term] = $ProfileData['words'][$Term]
+                }
+            }
+            $Value = Invoke-ConfiguredWordValue $Value $AvailableWords
+        }
+        $Lines[$i] = $Key + '=' + $Value
+    }
+    return ($Lines -join "`r`n")
+}
+
+function Convert-ConfiguredJsonContent {
+    param([string]$LanguageName, [string]$Content, [string]$SourceContent)
+
+    $BaseName = [System.IO.Path]::GetFileNameWithoutExtension($LanguageName).ToLowerInvariant()
+    if (-not $script:WordReplacementConfig.ContainsKey($BaseName)) { return $Content }
+    $ProfileData = $script:WordReplacementConfig[$BaseName]
+    $JsonObject = $Content | ConvertFrom-Json -ErrorAction Stop
+    $SourceObject = $SourceContent | ConvertFrom-Json -ErrorAction Stop
+    $SourceKeys = @{}
+    foreach ($SourceProperty in $SourceObject.PSObject.Properties) { $SourceKeys[$SourceProperty.Name] = $true }
+    $SourceValues = @($SourceObject.PSObject.Properties | Where-Object { $_.Value -is [string] } | ForEach-Object { [string]$_.Value }) -join "`n"
+    $AvailableWords = @{}
+    foreach ($Term in $ProfileData['words'].Keys) {
+        $WordPattern = '(?<![\p{L}\p{N}_])' + [regex]::Escape([string]$Term) + '(?![\p{L}\p{N}_])'
+        if ([regex]::IsMatch($SourceValues, $WordPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+            $AvailableWords[$Term] = $ProfileData['words'][$Term]
+        }
+    }
+    foreach ($Property in $JsonObject.PSObject.Properties) {
+        $Key = $Property.Name
+        if ($ProfileData['keys'].ContainsKey($Key) -and $SourceKeys.ContainsKey($Key)) {
+            $Property.Value = [string]$ProfileData['keys'][$Key]
+        }
+        elseif ($Property.Value -is [string]) {
+            $Property.Value = Invoke-ConfiguredWordValue ([string]$Property.Value) $AvailableWords
+        }
+    }
+
+    # Partial resource-pack JSON files may not yet contain a configured key.
+    # Add it only when that key exists in the original language file.
+    foreach ($ConfiguredKey in $ProfileData['keys'].Keys) {
+        if ($SourceKeys.ContainsKey($ConfiguredKey) -and
+            $null -eq $JsonObject.PSObject.Properties[$ConfiguredKey]) {
+            $JsonObject | Add-Member -MemberType NoteProperty -Name $ConfiguredKey -Value ([string]$ProfileData['keys'][$ConfiguredKey])
+        }
+    }
+
+    return ($JsonObject | ConvertTo-Json -Depth 100)
+}
+
 function Convert-LangToMap {
 
     param(
@@ -895,6 +1222,40 @@ function Convert-LangToMap {
     }
 
     return $Map
+}
+
+# Return only language entries whose values differ from the original source.
+# Newly added keys from <version>\lang\ are retained as well.
+function Get-ChangedLangContent {
+    param([string]$OriginalContent, [string]$FinalContent)
+
+    $OriginalMap = Convert-LangToMap $OriginalContent
+    $FinalMap = Convert-LangToMap $FinalContent
+    $ChangedLines = New-Object System.Collections.Generic.List[string]
+    foreach ($Key in $FinalMap.Keys) {
+        if (-not $OriginalMap.Contains($Key) -or
+            [string]$OriginalMap[$Key] -cne [string]$FinalMap[$Key]) {
+            $ChangedLines.Add("$Key=$($FinalMap[$Key])")
+        }
+    }
+    return ($ChangedLines -join "`r`n")
+}
+
+# JSON equivalent of Get-ChangedLangContent. Only changed/new properties are emitted.
+function Get-ChangedJsonContent {
+    param([string]$OriginalContent, [string]$FinalContent)
+
+    $OriginalObject = $OriginalContent | ConvertFrom-Json -ErrorAction Stop
+    $FinalObject = $FinalContent | ConvertFrom-Json -ErrorAction Stop
+    $Changed = [ordered]@{}
+    foreach ($Property in $FinalObject.PSObject.Properties) {
+        $OriginalProperty = $OriginalObject.PSObject.Properties[$Property.Name]
+        if ($null -eq $OriginalProperty -or
+            [string]$OriginalProperty.Value -cne [string]$Property.Value) {
+            $Changed[$Property.Name] = $Property.Value
+        }
+    }
+    return ($Changed | ConvertTo-Json -Depth 100)
 }
 
 # ============================================================
@@ -1071,6 +1432,7 @@ function Convert-LanguageContent {
     )
 
     $FinalContent = $ArchiveContent
+    $WordSourceContent = $null
 
     # --------------------------------------------------------
     # 1. Apply global English overrides
@@ -1100,6 +1462,7 @@ function Convert-LanguageContent {
 
         $PatchContent = Read-Utf8File `
             $CustomLanguagePath
+        $WordSourceContent = $PatchContent
 
         $FinalContent = Update-LanguagePatch `
             $FinalContent `
@@ -1107,16 +1470,25 @@ function Convert-LanguageContent {
     }
 
     # --------------------------------------------------------
-    # 3. Special vanilla replacements (Minecraft 2.0 only)
+    # 3. Special vanilla replacements (Minecraft 2.0 en_US.lang only)
     # --------------------------------------------------------
 
-    if ($script:ApplyVanillaFixes) {
+    if ($script:ApplyVanillaFixes -and $LanguageName -ieq 'en_US.lang') {
 
-        Write-Host "Fixing special translations: $LanguageName"
+        Write-Host "Fixing special English translations: $LanguageName"
 
         $FinalContent = Repair-VanillaSpecialTranslations `
             $FinalContent
     }
+
+    # 4. Apply configured word/key replacements for this language.
+    # Keys are validated against the original JAR file; words are eligible
+    # when present in either the original JAR file or the project lang patch.
+    $FinalContent = Convert-ConfiguredLangContent `
+        $LanguageName `
+        $FinalContent `
+        $ArchiveContent `
+        $WordSourceContent
 
     return $FinalContent
 }
@@ -1266,11 +1638,14 @@ function Update-JsonLanguagePatch {
 function Convert-JsonLanguageContent {
     param([string]$LanguageName, [string]$ArchiveContent)
 
+    $SourceContent = $ArchiveContent
+    $FinalContent = $ArchiveContent
     $CustomLanguagePath = Join-Path $LangDir $LanguageName
-    if (-not (Test-Path $CustomLanguagePath)) { return $ArchiveContent }
-
-    Write-Host "Patching JSON language: $LanguageName"
-    return (Update-JsonLanguagePatch $ArchiveContent (Read-Utf8File $CustomLanguagePath))
+    if (Test-Path $CustomLanguagePath) {
+        Write-Host "Patching JSON language: $LanguageName"
+        $FinalContent = Update-JsonLanguagePatch $FinalContent (Read-Utf8File $CustomLanguagePath)
+    }
+    return (Convert-ConfiguredJsonContent $LanguageName $FinalContent $SourceContent)
 }
 
 function New-MissingJsonLanguagesPack {
@@ -1323,6 +1698,14 @@ function New-MissingJsonLanguagesPack {
         foreach ($LanguageFile in $MissingFiles) {
             Write-Host "Adding missing language to resource pack: $($LanguageFile.Name)"
             $FinalContent = Update-JsonLanguagePatch "{}" (Read-Utf8File $LanguageFile.FullName)
+            $SourceContent = "{}"
+            if ($script:ExternalLanguageCache) {
+                $SourceLanguagePath = Join-Path $script:ExternalLanguageCache $LanguageFile.Name
+                if (Test-Path -LiteralPath $SourceLanguagePath -PathType Leaf) {
+                    $SourceContent = Read-Utf8File $SourceLanguagePath
+                }
+            }
+            $FinalContent = Convert-ConfiguredJsonContent $LanguageFile.Name $FinalContent $SourceContent
             Add-TextEntry $OutputArchive "$($Info["TranslationJarPath"])/$($LanguageFile.Name)" $FinalContent
         }
     }
@@ -1333,7 +1716,7 @@ function New-MissingJsonLanguagesPack {
 }
 
 function New-JsonLanguagesResourcePack {
-    param([hashtable]$Info, [string]$OutputDir)
+    param([hashtable]$Info, [string]$OutputDir, [string]$MinecraftJar)
 
     if (-not $Info["JsonLanguagesInResourcePack"]) { return }
 
@@ -1355,7 +1738,79 @@ function New-JsonLanguagesResourcePack {
 
         $PatchObject = Read-Utf8File $File.FullName | ConvertFrom-Json
         if ($null -ne $PatchObject -and @($PatchObject.PSObject.Properties).Count -gt 0) {
-            $LanguagePatches[$File.Name] = $PatchObject | ConvertTo-Json -Depth 100
+            $PatchContent = $PatchObject | ConvertTo-Json -Depth 100
+            $SourceContent = "{}"
+            $SourceArchive = $null
+            try {
+                $SourceArchive = [System.IO.Compression.ZipFile]::OpenRead($MinecraftJar)
+                $SourceEntryName = "$($Info["TranslationJarPath"])/$($File.Name)"
+                $SourceEntry = $SourceArchive.Entries | Where-Object {
+                    $_.FullName -ieq $SourceEntryName
+                } | Select-Object -First 1
+                if ($SourceEntry) {
+                    $SourceContent = Read-LanguageEntry $SourceEntry
+                }
+            }
+            finally {
+                if ($SourceArchive) { $SourceArchive.Dispose() }
+            }
+            if ($SourceContent -eq "{}" -and $script:ExternalLanguageCache) {
+                $SourceLanguagePath = Join-Path $script:ExternalLanguageCache $File.Name
+                if (Test-Path -LiteralPath $SourceLanguagePath -PathType Leaf) {
+                    $SourceContent = Read-Utf8File $SourceLanguagePath
+                }
+            }
+            $LanguagePatches[$File.Name] = Convert-ConfiguredJsonContent $File.Name $PatchContent $SourceContent
+        }
+    }
+
+    # Also emit configured replacements for language files already present in
+    # the original JAR, even when the project has no separate patch file for them.
+    foreach ($LanguageCode in $script:WordReplacementConfig.Keys) {
+        $LanguageName = "$LanguageCode.json"
+        $SourceContent = $null
+        $SourceArchive = $null
+        try {
+            $SourceArchive = [System.IO.Compression.ZipFile]::OpenRead($MinecraftJar)
+            $SourceEntryName = "$($Info["TranslationJarPath"])/$LanguageName"
+            $SourceEntry = $SourceArchive.Entries | Where-Object {
+                $_.FullName -ieq $SourceEntryName
+            } | Select-Object -First 1
+            if ($SourceEntry) { $SourceContent = Read-LanguageEntry $SourceEntry }
+        }
+        finally {
+            if ($SourceArchive) { $SourceArchive.Dispose() }
+        }
+        if ([string]::IsNullOrWhiteSpace($SourceContent)) { continue }
+
+        $ReplacedSource = Convert-ConfiguredJsonContent $LanguageName $SourceContent $SourceContent
+        $SourceObject = $SourceContent | ConvertFrom-Json
+        $ReplacedObject = $ReplacedSource | ConvertFrom-Json
+        $PatchObject = [ordered]@{}
+        if ($LanguagePatches.ContainsKey($LanguageName)) {
+            $ExistingPatch = $LanguagePatches[$LanguageName] | ConvertFrom-Json
+            foreach ($ExistingProperty in $ExistingPatch.PSObject.Properties) {
+                $PatchObject[$ExistingProperty.Name] = $ExistingProperty.Value
+            }
+        }
+
+        $LanguageConfig = $script:WordReplacementConfig[$LanguageCode]
+        foreach ($ReplacedProperty in $ReplacedObject.PSObject.Properties) {
+            $Key = $ReplacedProperty.Name
+            $OriginalProperty = $SourceObject.PSObject.Properties[$Key]
+            if ($null -eq $OriginalProperty) { continue }
+            $Changed = ([string]$OriginalProperty.Value -cne [string]$ReplacedProperty.Value)
+            if (-not $Changed) { continue }
+
+            # Explicit key rules take priority over project patches. Word rules
+            # fill only keys not already supplied by a project patch.
+            if ($LanguageConfig['keys'].ContainsKey($Key) -or -not $PatchObject.Contains($Key)) {
+                $PatchObject[$Key] = $ReplacedProperty.Value
+            }
+        }
+
+        if ($PatchObject.Count -gt 0) {
+            $LanguagePatches[$LanguageName] = $PatchObject | ConvertTo-Json -Depth 100
         }
     }
 
@@ -1410,8 +1865,23 @@ function Export-JsonLanguages {
     finally { if ($Archive) { $Archive.Dispose() } }
 
     foreach ($LanguageName in @($LanguageContents.Keys | Sort-Object)) {
-        $FinalContent = Convert-JsonLanguageContent $LanguageName $LanguageContents[$LanguageName]
-        [System.IO.File]::WriteAllText((Join-Path $OutputLangDir $LanguageName), $FinalContent, [System.Text.Encoding]::UTF8)
+        $OriginalContent = [string]$LanguageContents[$LanguageName]
+        $FinalContent = Convert-JsonLanguageContent $LanguageName $OriginalContent
+
+        if ($LanguageName -ieq "en_us.json") {
+            [System.IO.File]::WriteAllText((Join-Path $OutputLangDir $LanguageName), $FinalContent, [System.Text.Encoding]::UTF8)
+            continue
+        }
+
+        # Для 20w14infinite и 3D Shareware все остальные языки идут только в translations_resourcepack.zip
+        if ($Info["JsonLanguagesInResourcePack"]) {
+            continue
+        }
+
+        $DeltaContent = Get-ChangedJsonContent $OriginalContent $FinalContent
+        $DeltaObject = $DeltaContent | ConvertFrom-Json
+        if (@($DeltaObject.PSObject.Properties).Count -eq 0) { continue }
+        [System.IO.File]::WriteAllText((Join-Path $OutputLangDir $LanguageName), $DeltaContent, [System.Text.Encoding]::UTF8)
     }
     Write-Host "JSON language files prepared: $OutputLangDir"
     Write-Host "JSON language files exported: $($LanguageContents.Count)"
@@ -1446,6 +1916,32 @@ function Get-TextureEntries {
                 $Relative = $Relative -replace '\\', '/'
                 $Result["$JarBase/$Relative"] = $File.FullName
             }
+        }
+    }
+
+    # 20w14infinite fine_item textures: copy PNG files only, preserving
+    # subdirectories, into assets/minecraft/textures/item/.
+    $FineItemTextureDir = [string]$Info["FineItemTextureDir"]
+    if (-not [string]::IsNullOrWhiteSpace($FineItemTextureDir)) {
+        $FineItemSourceDir = Join-Path $Root $FineItemTextureDir
+
+        if (Test-Path -LiteralPath $FineItemSourceDir -PathType Container) {
+            $FineItemRoot = (Resolve-Path -LiteralPath $FineItemSourceDir).Path.TrimEnd('\', '/')
+            $FineItemFiles = @(
+                Get-ChildItem -LiteralPath $FineItemRoot -File -Recurse |
+                Where-Object { $_.Extension -ieq ".png" }
+            )
+
+            foreach ($File in $FineItemFiles) {
+                $Relative = $File.FullName.Substring($FineItemRoot.Length).TrimStart('\', '/')
+                $Relative = $Relative -replace '\\', '/'
+                $Result["assets/minecraft/textures/item/$Relative"] = $File.FullName
+            }
+
+            Write-Host "Fine item PNG textures found: $($FineItemFiles.Count)"
+        }
+        else {
+            Write-Host "Fine item texture directory not found - skipping: $FineItemSourceDir" -ForegroundColor Yellow
         }
     }
 
@@ -1664,6 +2160,28 @@ $($Info["TranslationDir"])\pack.mcmeta
             $AddedLanguages++
         }
 
+        # Include only changed entries for languages supplied by the external
+        # vanilla language set. This lets the pack override changed terminology
+        # without copying every original translation into the built assets.
+        foreach ($LanguageFile in Get-ChildItem `
+            -Path $script:ExternalLanguageCache `
+            -Filter "*.lang" `
+            -File) {
+
+            $LanguageName = $LanguageFile.Name
+            $OriginalContent = Read-Utf8File $LanguageFile.FullName
+            $FinalContent = Convert-LanguageContent $LanguageName $OriginalContent
+            $DeltaContent = Get-ChangedLangContent $OriginalContent $FinalContent
+            if ([string]::IsNullOrWhiteSpace($DeltaContent)) { continue }
+
+            Write-Host "Adding changed language entries: $LanguageName"
+            Add-TextEntry `
+                $OutputArchive `
+                "assets/minecraft/lang/$LanguageName" `
+                $DeltaContent
+            $AddedLanguages++
+        }
+
     }
     finally {
 
@@ -1757,13 +2275,18 @@ function Export-ProcessedLanguages {
                     $LanguageName `
                     $ArchiveContent
 
+                # The manual-installation assets contain only changed entries:
+                # configured replacements and keys introduced/changed by lang/.
+                $DeltaContent = Get-ChangedLangContent $ArchiveContent $FinalContent
+                if ([string]::IsNullOrWhiteSpace($DeltaContent)) { continue }
+
                 $OutputLanguagePath = Join-Path `
                     $OutputLangDir `
                     $LanguageName
 
                 [System.IO.File]::WriteAllText(
                     $OutputLanguagePath,
-                    $FinalContent,
+                    $DeltaContent,
                     [System.Text.Encoding]::UTF8
                 )
             }
@@ -2008,7 +2531,7 @@ $($Info["TranslationDir"])\
     if ($Info["ExternalLanguageSource"]) {
 
         if ($Info["JsonLanguagesInResourcePack"]) {
-            # 3D Shareware needs no downloaded vanilla language bundle:
+            # These versions need no downloaded vanilla language bundle:
             # en_us.json is extracted from the original JAR below, while the
             # resource pack is built only from this project's translation files.
             $CacheName = [string]$Info["LanguageCacheDir"]
@@ -2103,6 +2626,23 @@ $($Info["TranslationDir"])\
     Write-Host ""
     Write-Host "Textures found: $($TextureEntries.Count)"
 
+    # 20w14infinite requires both language-specific fine_item textures.
+    # Fail early instead of silently building a JAR that falls back to English.
+    if ($Info["Id"] -eq "20w14infinite") {
+        $RequiredFineItemTextures = @(
+            "assets/minecraft/textures/item/fine_item_ru_ru.png"
+            "assets/minecraft/textures/item/fine_item_en_us.png"
+        )
+
+        foreach ($RequiredTexture in $RequiredFineItemTextures) {
+            if (-not $TextureEntries.Contains($RequiredTexture)) {
+                throw "Required 20w14infinite fine_item texture is missing: $RequiredTexture. Check FineItemTextureDir and the PNG filenames."
+            }
+        }
+
+        Write-Host "Both localized fine_item textures are present."
+    }
+
     foreach ($TextureName in $TextureEntries.Keys) {
         Write-Host "  $TextureName"
     }
@@ -2187,7 +2727,7 @@ The downloaded file was deleted.
     # ========================================================
 
     if ($Info["JsonLanguagesInResourcePack"]) {
-        New-JsonLanguagesResourcePack $Info $OutputDir
+        New-JsonLanguagesResourcePack $Info $OutputDir $MinecraftJar
     }
     elseif ($Info["ExternalLanguageSource"] -and -not $Info["JsonLanguageProcessing"]) {
         New-AdditionalLanguagesPack `
@@ -2266,6 +2806,18 @@ The downloaded file was deleted.
         $LwjglGlfwJar
     ) -join [System.IO.Path]::PathSeparator
 
+    if ($Info["Id"] -eq "20w14infinite") {
+
+        Get-File $FastutilJarUrl $FastutilJar
+        Get-File $NettyJarUrl $NettyJar
+        Get-File $BridgeJarUrl $BridgeJar
+        Get-File $AsmJarUrl $AsmJar
+
+        $Classpath += [System.IO.Path]::PathSeparator + $FastutilJar
+        $Classpath += [System.IO.Path]::PathSeparator + $NettyJar
+        $Classpath += [System.IO.Path]::PathSeparator + $BridgeJar
+    }
+
     if ($Info["Id"] -eq "3D-Shareware-v1.34") {
 
         Get-File $NettyJarUrl $NettyJar
@@ -2302,6 +2854,247 @@ The downloaded file was deleted.
     if ($LASTEXITCODE -ne 0) {
         throw "Compilation failed."
     }
+
+    if ($Info["Id"] -eq "20w14infinite") {
+        $FineItemHelperClass = Join-Path $OutputDir "TranslatableFoolsFineItem.class"
+        if (-not (Test-Path -LiteralPath $FineItemHelperClass -PathType Leaf)) {
+            throw "Fine-item helper class was not compiled: $FineItemHelperClass"
+        }
+    }
+
+    # 20w14infinite: patch the original client tick method instead of
+    # recompiling the huge decompiled dkx.java (which Vineflower cannot
+    # reliably round-trip into compilable Java).
+    if ($Info["Id"] -eq "20w14infinite") {
+
+        $PatcherSource = Join-Path $Root "20w14infinite\Patch20w14Client.java"
+        if (-not (Test-Path -LiteralPath $PatcherSource -PathType Leaf)) {
+            throw "Bytecode patcher source not found: $PatcherSource"
+        }
+
+        $PatcherOutputDir = Join-Path $OutputDir "_patcher"
+        New-Item -ItemType Directory -Force -Path $PatcherOutputDir | Out-Null
+
+        try {
+            Write-Host "Compiling 20w14infinite bytecode patcher..."
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $PatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the 20w14infinite bytecode patcher."
+            }
+
+            $PatchedClientClass = Join-Path $OutputDir "dkx.class"
+            Write-Host "Patching original dkx.class (method p()V)..."
+            $PatcherClasspath = $PatcherOutputDir + [System.IO.Path]::PathSeparator + $AsmJar
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14Client `
+                $MinecraftJar `
+                $PatchedClientClass
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch original dkx.class."
+            }
+
+            if (-not (Test-Path -LiteralPath $PatchedClientClass -PathType Leaf)) {
+                throw "Bytecode patcher did not create $PatchedClientClass"
+            }
+
+
+            # Patch ItemStack.r() so its parsed custom display.Name component
+            # passes through the client-only TranslatableFoolsItemNames hook.
+            # This starts from the original bin.class, not decompiled Java.
+            $ItemNamesPatcherSource = Join-Path $Root "20w14infinite\Patch20w14ItemNames.java"
+            if (-not (Test-Path -LiteralPath $ItemNamesPatcherSource -PathType Leaf)) {
+                throw "Item-name bytecode patcher source not found: $ItemNamesPatcherSource"
+            }
+
+            Write-Host "Compiling 20w14infinite item-name bytecode patcher..."
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $ItemNamesPatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the 20w14infinite item-name bytecode patcher."
+            }
+
+            $PatchedItemStackClass = Join-Path $OutputDir "bin.class"
+            Write-Host "Patching original bin.class (method r()Lml;)..."
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14ItemNames `
+                $MinecraftJar `
+                $PatchedItemStackClass
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch original bin.class."
+            }
+
+            if (-not (Test-Path -LiteralPath $PatchedItemStackClass -PathType Leaf)) {
+                throw "Item-name bytecode patcher did not create $PatchedItemStackClass"
+            }
+
+
+
+            # Patch ebq.c(String): resolve the fine_item texture
+            # according to the active language, without changing
+            # the global texture atlas path resolver.
+            $FineItemPatcherSource = Join-Path $Root "20w14infinite\Patch20w14FineItemTexture.java"
+            if (-not (Test-Path -LiteralPath $FineItemPatcherSource -PathType Leaf)) {
+                throw "Fine-item bytecode patcher source not found: $FineItemPatcherSource"
+            }
+
+            Write-Host "Compiling fine-item bytecode patcher..."
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $FineItemPatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the fine-item bytecode patcher."
+            }
+
+            $PatchedModelClass = Join-Path $OutputDir "ebq.class"
+            Write-Host "Patching original ebq.class (method c(String):ema)..."
+
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14FineItemTexture `
+                $MinecraftJar `
+                $PatchedModelClass
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch original ebq.class."
+            }
+
+            if (-not (Test-Path -LiteralPath $PatchedModelClass -PathType Leaf)) {
+                throw "Fine-item patcher did not create $PatchedModelClass"
+            }
+
+
+            # Patch the client sign renderer; sign NBT remains untouched.
+            $SignsPatcherSource = Join-Path $Root "20w14infinite\Patch20w14Signs.java"
+            if (-not (Test-Path -LiteralPath $SignsPatcherSource -PathType Leaf)) {
+                throw "Sign bytecode patcher source not found: $SignsPatcherSource"
+            }
+
+            Write-Host "Compiling sign bytecode patcher..."
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $SignsPatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the sign bytecode patcher."
+            }
+
+
+
+            $PatchedSignRendererClass = Join-Path $OutputDir "ecy.class"
+            Write-Host "Patching original ecy.class (client sign renderer)..."
+
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14Signs `
+                $MinecraftJar `
+                $PatchedSignRendererClass
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch original ecy.class."
+            }
+
+            if (-not (Test-Path -LiteralPath $PatchedSignRendererClass -PathType Leaf)) {
+                throw "Sign patcher did not create $PatchedSignRendererClass"
+            }
+
+            $BooksPatcherSource = Join-Path $Root "20w14infinite\Patch20w14Books.java"
+            if (-not (Test-Path -LiteralPath $BooksPatcherSource -PathType Leaf)) {
+                throw "Book bytecode patcher source not found: $BooksPatcherSource"
+            }
+
+            Write-Host "Compiling book bytecode patcher..."
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $BooksPatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the book bytecode patcher."
+            }
+
+            Write-Host "Patching bkc.class and dqo.class (written book localization)..."
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14Books `
+                $MinecraftJar `
+                $OutputDir
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch written book classes."
+            }
+
+
+
+            # Patch eff.a(entity,...): substitute names only at the client-side
+            # entity-name rendering call. Entity NBT and server data stay intact.
+            $IsolationNamesPatcherSource = Join-Path $Root "20w14infinite\Patch20w14IsolationNames.java"
+
+            if (-not (Test-Path -LiteralPath $IsolationNamesPatcherSource -PathType Leaf)) {
+                throw "Isolation entity-name patcher source not found: $IsolationNamesPatcherSource"
+            }
+
+            Write-Host "Compiling client-side isolation entity-name patcher..."
+
+            & $Javac `
+                --release 8 `
+                -classpath $AsmJar `
+                -d $PatcherOutputDir `
+                $IsolationNamesPatcherSource
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to compile the isolation entity-name patcher."
+            }
+
+            $PatcherClasspath = $PatcherOutputDir + [System.IO.Path]::PathSeparator + $AsmJar
+            $PatchedEntityRendererClass = Join-Path $OutputDir "eff.class"
+
+            Write-Host "Patching original eff.class (client entity-name rendering)..."
+
+            & (Join-Path $JavaBin "java.exe") `
+                -classpath $PatcherClasspath `
+                Patch20w14IsolationNames `
+                $MinecraftJar `
+                $PatchedEntityRendererClass
+
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to patch client-side entity-name rendering."
+            }
+
+            if (-not (Test-Path -LiteralPath $PatchedEntityRendererClass -PathType Leaf)) {
+                throw "Isolation entity-name patcher did not create $PatchedEntityRendererClass"
+            }
+
+
+        }
+        finally {
+            # The patcher is a build-time utility; its classes must not remain
+            # beside the final modded JAR or be included in the output folder.
+            if (Test-Path -LiteralPath $PatcherOutputDir -PathType Container) {
+                Remove-Item -LiteralPath $PatcherOutputDir -Recurse -Force
+                Write-Host "Removed temporary bytecode patcher directory."
+            }
+        }
+    }
+
     foreach ($ClassName in $ClassesToReplace) {
 
         # 15w14a avq.class is created later by the bytecode patch,
@@ -2349,6 +3142,74 @@ The downloaded file was deleted.
             $TextureEntries `
             $OutputDir
     }
+
+
+    # ========================================================
+    # Create jar-mod ZIP (for Prism Launcher / MultiMC)
+    # ========================================================
+
+    if ($OutputFormat -eq "jarmod") {
+
+        if ($Info["JsonLanguageProcessing"]) {
+            Export-JsonLanguages $Info $MinecraftJar $OutputDir
+        }
+        else {
+            Export-ProcessedLanguages `
+                $Info `
+                $MinecraftJar `
+                $OutputDir `
+                $Info["HasLanguagesFile"]
+        }
+
+        Export-Textures `
+            $TextureEntries `
+            $OutputDir
+
+        $JarModPath = Join-Path $OutputDir "$($Info["Id"])-jarmod.zip"
+        if (Test-Path -LiteralPath $JarModPath) {
+            Remove-Item -LiteralPath $JarModPath -Force
+        }
+
+        Write-Host ""
+        Write-Host "Creating jar-mod archive..."
+
+        $ModArchive = $null
+        try {
+            $ModArchive = [System.IO.Compression.ZipFile]::Open(
+                $JarModPath,
+                [System.IO.Compression.ZipArchiveMode]::Create
+            )
+
+            foreach ($File in Get-ChildItem -Path $OutputDir -Recurse -File) {
+                if ($File.FullName -eq $JarModPath) { continue }
+                if ($File.Name -eq "translations_resourcepack.zip" -or
+                    $File.Name -eq "additional_languages_resourcepack.zip") {
+                    continue
+                }
+
+                $RelativePath = $File.FullName.Substring($OutputDir.Length).TrimStart('\', '/') -replace '\\', '/'
+                Add-FileEntry $ModArchive $RelativePath $File.FullName
+            }
+        }
+        finally {
+            if ($ModArchive) {
+                $ModArchive.Dispose()
+            }
+        }
+
+        # Удаляем распакованные классы и папки, оставляя только готовые ZIP-архивы
+        foreach ($Item in Get-ChildItem -Path $OutputDir) {
+            if ($Item.Name -eq "$($Info["Id"])-jarmod.zip" -or
+                $Item.Name -eq "translations_resourcepack.zip" -or
+                $Item.Name -eq "additional_languages_resourcepack.zip") {
+                continue
+            }
+            Remove-Item -LiteralPath $Item.FullName -Recurse -Force
+        }
+
+        Write-Host "Created: $JarModPath"
+    }
+
 
     # ========================================================
     # Create modded JAR
@@ -2485,16 +3346,11 @@ The downloaded file was deleted.
                     $ArchiveLanguages[$LanguageName] = $true
                     $ArchiveContent = Read-LanguageEntry $Entry
 
-                    # 3D Shareware reads en_us.json from the JAR. Keep that
-                    # file patched in-place; all other downloaded languages
-                    # are supplied by translations_resourcepack.zip.
-                    if ($Info["JsonLanguagesInResourcePack"] -and $LanguageName -ine "en_us.json") {
-                        Add-TextEntry $OutputArchive $EntryName $ArchiveContent
-                    }
-                    else {
-                        $FinalContent = Convert-JsonLanguageContent $LanguageName $ArchiveContent
-                        Add-TextEntry $OutputArchive $EntryName $FinalContent
-                    }
+                    # The .build-deps JAR is read-only. This output archive is
+                    # the built JAR, so write the processed original language
+                    # file back into it for every language, not only en_us.
+                    $FinalContent = Convert-JsonLanguageContent $LanguageName $ArchiveContent
+                    Add-TextEntry $OutputArchive $EntryName $FinalContent
                     continue
                 }
 
@@ -2518,20 +3374,8 @@ The downloaded file was deleted.
 
                     $ArchiveContent = Read-LanguageEntry $Entry
 
-                    # If the language exists in the external source,
-                    # use that version as the source content.
-                    if ($Info["ExternalLanguageSource"]) {
-
-                        $ExternalPath = Join-Path `
-                            $script:ExternalLanguageCache `
-                            $LanguageName
-
-                        if (Test-Path $ExternalPath) {
-
-                            $ArchiveContent = Read-Utf8File `
-                                $ExternalPath
-                        }
-                    }
+                    # Keep the original JAR entry as the source. The downloaded
+                    # language cache is used only for languages absent from the JAR.
 
                     $FinalContent = Convert-LanguageContent `
                         $LanguageName `
@@ -2767,6 +3611,8 @@ The downloaded file was deleted.
 
 try {
 
+    Initialize-WordReplacementConfig
+
     foreach ($Version in $SelectedVersions) {
         New-Version $Version
     }
@@ -2788,6 +3634,11 @@ try {
         if ($OutputFormat -eq "jar") {
 
             Write-Host "  build\$($Version.Id)\$($Version.Id)-moded.jar"
+
+        }
+        elseif ($OutputFormat -eq "jarmod") {
+
+            Write-Host "  build\$($Version.Id)\$($Version.Id)-jarmod.zip"
 
         }
         else {
