@@ -386,12 +386,13 @@ $Versions = @(
         ApplyVanillaFixes      = $false
 
         Sources = @(
-            "20w14infinite\TranslatableFoolsLastPage.java"
+            "20w14infinite\TranslatableFoolsBlockMessages.java"
             "20w14infinite\TranslatableFoolsItemNames.java"
             "20w14infinite\TranslatableFoolsFineItem.java"
             "20w14infinite\TranslatableFoolsSigns.java"
             "20w14infinite\TranslatableFoolsIsolationNames.java"
             "20w14infinite\TranslatableFoolsBooks.java"
+            "20w14infinite\TranslatableFoolsOrdersBook.java"
         )
 
         # none is recompiled from Vineflower-decompiled Java.
@@ -403,12 +404,13 @@ $Versions = @(
             "eff.class"
             "bkc.class"
             "dqo.class"
-            "TranslatableFoolsLastPage.class"
+            "TranslatableFoolsBlockMessages.class"
             "TranslatableFoolsItemNames.class"
             "TranslatableFoolsFineItem.class"
             "TranslatableFoolsSigns.class"
             "TranslatableFoolsIsolationNames.class"
             "TranslatableFoolsBooks.class"
+            "TranslatableFoolsOrdersBook.class"
         )
 
         Sha1 = "CC5CB23748614A6396FFB77427B4F11F4B6AE99B"
