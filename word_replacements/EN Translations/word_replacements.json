@@ -1,0 +1,68 @@
+{
+    "en_us": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "No!",
+            "isolation.sign.ingen_reklam_tack.text1": "NO JUNK",
+            "isolation.sign.ingen_reklam_tack.text2": "MAIL,",
+            "isolation.sign.ingen_reklam_tack.text3": "PLEASE!",
+            "isolation.sign.ingen_reklam_tack.text4": ""
+        }
+    },
+    "en_gb": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "No!",
+            "isolation.sign.ingen_reklam_tack.text1": "NO JUNK",
+            "isolation.sign.ingen_reklam_tack.text2": "MAIL,",
+            "isolation.sign.ingen_reklam_tack.text3": "PLEASE!",
+            "isolation.sign.ingen_reklam_tack.text4": ""
+        }
+    },
+    "en_au": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "No!",
+            "isolation.sign.ingen_reklam_tack.text1": "NO JUNK",
+            "isolation.sign.ingen_reklam_tack.text2": "MAIL,",
+            "isolation.sign.ingen_reklam_tack.text3": "PLEASE!",
+            "isolation.sign.ingen_reklam_tack.text4": ""
+        }
+    },
+    "en_ca": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "No!",
+            "isolation.sign.ingen_reklam_tack.text1": "NO JUNK",
+            "isolation.sign.ingen_reklam_tack.text2": "MAIL,",
+            "isolation.sign.ingen_reklam_tack.text3": "PLEASE!",
+            "isolation.sign.ingen_reklam_tack.text4": ""
+        }
+    },
+    "en_nz": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "No!",
+            "isolation.sign.ingen_reklam_tack.text1": "NO JUNK",
+            "isolation.sign.ingen_reklam_tack.text2": "MAIL,",
+            "isolation.sign.ingen_reklam_tack.text3": "PLEASE!",
+            "isolation.sign.ingen_reklam_tack.text4": ""
+        }
+    },
+    "en_ud": {
+        "words": {
+        },
+        "keys": {
+            "menu.modem_played2": "¡oN",
+            "isolation.sign.ingen_reklam_tack.text1": "",
+            "isolation.sign.ingen_reklam_tack.text2": "¡ƎSⱯƎꞀԀ",
+            "isolation.sign.ingen_reklam_tack.text3": "'ꞀIⱯW",
+            "isolation.sign.ingen_reklam_tack.text4": "ꞰN∩Ր ON"
+        }
+    }
+}
